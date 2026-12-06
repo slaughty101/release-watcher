@@ -1,0 +1,14 @@
+{
+  "generated_at": "2026-12-06T05:55:34Z",
+  "versions": {
+    "tofa": "0.15.0",
+    "jellyfin": "v12.4",
+    "sonarr": "v4.0.20.3014",
+    "plezy": "2.26.0",
+    "tracearr": "v3.3.0",
+    "scryer": "scryer-v0.23.3",
+    "weaver": "weaver-v0.17.7",
+    "kernel-mainline": "7.4-rc5",
+    "kernel-stable": "7.3.8"
+  }
+}

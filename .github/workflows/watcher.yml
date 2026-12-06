@@ -1,0 +1,41 @@
+name: Release Watcher
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Check all sources without opening GitHub Issues'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: release-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout baseline and watcher
+        uses: actions/checkout@v4
+
+      - name: Check watched sources for updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          extra_args=()
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            extra_args+=(--strict)
+          fi
+          python3 watcher.py "${extra_args[@]}"
