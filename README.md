@@ -1,6 +1,6 @@
 # release-watcher
 
-Zero-commit GitHub Actions watcher that runs every 30 minutes (`*/30 * * * *`) and opens a GitHub Issue **only** when a watched upstream source publishes a strictly newer release. When nothing has changed, it writes zero commits, zero artifacts, and zero alerts.
+Zero-commit GitHub Actions watcher that runs every 30 minutes (`13,43 * * * *`) and opens a GitHub Issue **only** when a watched upstream source publishes a strictly newer release. When nothing has changed, it writes zero commits, zero artifacts, and zero alerts.
 
 ## Watched sources
 
