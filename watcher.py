@@ -23,6 +23,7 @@ from typing import Any
 
 ISSUE_LABEL = "release-watcher"
 USER_AGENT = "release-watcher/1.0"
+DISCORD_USER_AGENT = "DiscordBot (https://github.com/slaughty101/release-watcher, 1.0)"
 TOFA_PACKAGE_URL = (
     "https://github.com/orgs/tofatv/packages/container/tofa/versions"
     "?filters%5Bversion_type%5D=tagged"
@@ -35,6 +36,9 @@ VERSION_RE = re.compile(
 )
 TOFA_TAG_RE = re.compile(r"^v?(\d+\.\d+\.\d+(?:\.\d+)?)$")
 NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*([^,]*)')
+DISCORD_WEBHOOK_URL_RE = re.compile(
+    r"(https?://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/)[^?\s]+"
+)
 
 GITHUB_SOURCES: list[tuple[str, str, str]] = [
     ("jellyfin", "Jellyfin", "jellyfin/jellyfin"),
@@ -48,14 +52,19 @@ GITHUB_SOURCES: list[tuple[str, str, str]] = [
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
+def redact_url(url: str) -> str:
+    """Mask sensitive Discord webhook tokens before logging URLs."""
+    return DISCORD_WEBHOOK_URL_RE.sub(r"\1***", url)
+
+
 class HttpStatusError(RuntimeError):
     """Raised when an HTTP request fails with a non-2xx status code."""
 
     def __init__(self, status: int, url: str, body: str = "") -> None:
         self.status = status
-        self.url = url
+        self.url = redact_url(url)
         self.body = body
-        detail = f"HTTP {status} for {url}"
+        detail = f"HTTP {status} for {self.url}"
         if body:
             detail = f"{detail}: {body[:300]}"
         super().__init__(detail)
@@ -167,8 +176,11 @@ def http_request(
             if exc.code in RETRYABLE_STATUS_CODES and attempt < retries - 1:
                 retry_after = exc.headers.get("Retry-After") if exc.headers else None
                 delay = 1.5 * (2**attempt)
-                if retry_after and retry_after.isdigit():
-                    delay = min(max(float(retry_after), delay), 30.0)
+                if retry_after:
+                    try:
+                        delay = min(max(float(retry_after), delay), 30.0)
+                    except ValueError:
+                        pass
                 time.sleep(delay)
                 last_error = HttpStatusError(exc.code, url, body_text)
                 continue
@@ -178,9 +190,12 @@ def http_request(
             if attempt < retries - 1:
                 time.sleep(1.5 * (2**attempt))
                 continue
-            raise RuntimeError(f"Request failed for {url}: {exc}") from exc
+            safe_url = redact_url(url)
+            raise RuntimeError(
+                f"Request failed for {safe_url}: {redact_url(str(exc))}"
+            ) from exc
 
-    raise RuntimeError(f"Request failed for {url}: {last_error}")
+    raise RuntimeError(f"Request failed for {redact_url(url)}: {last_error}")
 
 
 def parse_next_link(link_header: str | None, base_url: str) -> str | None:
@@ -536,6 +551,104 @@ def open_issue(
     return created["html_url"]
 
 
+def format_discord_payload(
+    candidate: dict[str, Any], prev_versions: set[str], issue_url: str
+) -> dict[str, Any]:
+    """Build a Discord webhook JSON payload for an upstream release update."""
+    source = candidate["source"]
+    display_name = candidate["display_name"]
+    version = candidate["version"]
+    prev_label = _latest_seen_label(prev_versions)
+
+    fields: list[dict[str, Any]] = [
+        {"name": "Quelle", "value": f"`{source}`", "inline": True},
+        {"name": "Neue Version", "value": f"`{version}`", "inline": True},
+        {"name": "Bisherige Version", "value": f"`{prev_label}`", "inline": True},
+    ]
+    if candidate.get("published_at"):
+        fields.append(
+            {
+                "name": "Veröffentlicht",
+                "value": f"`{candidate['published_at']}`",
+                "inline": True,
+            }
+        )
+    fields.append(
+        {
+            "name": "Links",
+            "value": f"[GitHub Issue]({issue_url}) • [Upstream Release]({candidate['url']})",
+            "inline": False,
+        }
+    )
+    if source == "tofa":
+        fields.append(
+            {
+                "name": "Container Pull",
+                "value": f"`docker pull ghcr.io/tofatv/tofa:{version}`",
+                "inline": False,
+            }
+        )
+
+    embed: dict[str, Any] = {
+        "title": f"{display_name} — {version}",
+        "url": issue_url,
+        "color": 0x0E8A16,
+        "fields": fields,
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "footer": {"text": "slaughty101/release-watcher"},
+    }
+
+    notes = (candidate.get("notes") or "").strip()
+    if notes:
+        if len(notes) > 600:
+            notes = notes[:597].rstrip() + "..."
+        embed["description"] = notes
+
+    return {
+        "username": "Release Watcher",
+        "content": f"🔔 **Update verfügbar:** **{display_name}** `{version}`",
+        "embeds": [embed],
+    }
+
+
+def send_discord_notification(webhook_url: str, payload: dict[str, Any]) -> None:
+    """Send a JSON notification payload to a Discord webhook."""
+    http_request(
+        webhook_url,
+        method="POST",
+        headers={"User-Agent": DISCORD_USER_AGENT},
+        json_body=payload,
+    )
+
+
+def send_discord_test(webhook_url: str | None) -> int:
+    """Send a connectivity test message to the configured Discord webhook."""
+    if not webhook_url:
+        print("ERROR: DISCORD_WEBHOOK_URL is not set", file=sys.stderr)
+        return 1
+
+    payload = {
+        "username": "Release Watcher",
+        "content": "✅ **Release Watcher Test** — Discord-Webhook ist erfolgreich verbunden.",
+        "embeds": [
+            {
+                "title": "slaughty101/release-watcher",
+                "url": "https://github.com/slaughty101/release-watcher",
+                "description": (
+                    "Dieser Kanal erhält ab sofort Benachrichtigungen, "
+                    "sobald ein überwachtes Upstream-Release erscheint."
+                ),
+                "color": 0x0E8A16,
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "footer": {"text": "slaughty101/release-watcher"},
+            }
+        ],
+    }
+    send_discord_notification(webhook_url, payload)
+    print("Sent test notification to Discord webhook.")
+    return 0
+
+
 def load_baseline(path: Path) -> dict[str, set[str]]:
     """Load seeded baseline versions from baseline.json."""
     if not path.exists():
@@ -626,6 +739,7 @@ def run_watch(
     github_token = os.environ.get("GITHUB_TOKEN") or None
     api_repo = os.environ.get("GITHUB_REPOSITORY") or None
     owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or None
+    discord_webhook_url = (os.environ.get("DISCORD_WEBHOOK_URL") or "").strip() or None
 
     seen_by_source = load_baseline(baseline_path)
 
@@ -675,7 +789,8 @@ def run_watch(
 
         try:
             assert api_repo and github_token
-            issue_url = open_issue(api_repo, github_token, owner, cand, seen)
+            prev_seen = set(seen)
+            issue_url = open_issue(api_repo, github_token, owner, cand, prev_seen)
             print(f"[issue opened] {src}: {ver} -> {issue_url}")
             seen_by_source.setdefault(src, set()).add(ver)
         except Exception as exc:
@@ -685,6 +800,22 @@ def run_watch(
                 print(f"ERROR: {msg}", file=sys.stderr)
             else:
                 print(f"::warning::{msg}", file=sys.stderr)
+            continue
+
+        if discord_webhook_url:
+            try:
+                send_discord_notification(
+                    discord_webhook_url,
+                    format_discord_payload(cand, prev_seen, issue_url),
+                )
+                print(f"[discord notified] {src}: {ver}")
+            except Exception as exc:
+                msg = f"Failed to send Discord notification for {src} {ver}: {exc}"
+                errors.append(msg)
+                if strict:
+                    print(f"ERROR: {msg}", file=sys.stderr)
+                else:
+                    print(f"::warning::{msg}", file=sys.stderr)
 
     print(f"Summary: checked {len(candidates)} entries, {updates_found} updates found")
     if strict and errors:
@@ -725,8 +856,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Exit non-zero if any upstream source or GitHub API request fails.",
     )
+    parser.add_argument(
+        "--test-discord",
+        action="store_true",
+        help="Send a test notification to DISCORD_WEBHOOK_URL and exit.",
+    )
 
     args = parser.parse_args(argv)
+    if args.test_discord or parse_bool_env("TEST_DISCORD"):
+        webhook_url = (os.environ.get("DISCORD_WEBHOOK_URL") or "").strip() or None
+        return send_discord_test(webhook_url)
+
     if args.init_baseline:
         return init_baseline(args.baseline, os.environ.get("GITHUB_TOKEN") or None)
 

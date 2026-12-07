@@ -23,6 +23,14 @@ Zero-commit GitHub Actions watcher that runs every 30 minutes (`13,43 * * * *`) 
 4. An Issue (labeled `release-watcher` and assigned to the repository owner) is created **only** when an upstream release is unseen and strictly newer than previously tracked versions.
 5. On scheduled runs, transient errors log a GitHub Actions warning without failing the run or firing duplicate issues. Manual `workflow_dispatch` runs pass `--strict` to surface any failures.
 
+## Discord notifications (optional)
+
+Set the repository secret `DISCORD_WEBHOOK_URL` to receive a direct Discord message whenever a new Issue is opened (no notifications are sent when all sources are up to date). You can verify the webhook without opening an Issue by triggering `workflow_dispatch` with `test_discord: true` or running:
+
+```bash
+DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..." python3 watcher.py --test-discord
+```
+
 ## Usage
 
 ```bash

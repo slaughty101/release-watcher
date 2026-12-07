@@ -164,10 +164,12 @@ class OrchestrationTests(unittest.TestCase):
                 mock.patch("watcher.fetch_issue_ledger", return_value={}),
                 mock.patch("watcher.collect_all_candidates", return_value=(self._mock_candidates(), [])),
                 mock.patch("watcher.open_issue") as mock_open,
+                mock.patch("watcher.send_discord_notification") as mock_discord,
             ):
                 rc = watcher.run_watch(baseline, dry_run=False, strict=True)
                 self.assertEqual(rc, 0)
                 mock_open.assert_not_called()
+                mock_discord.assert_not_called()
 
     def test_new_release_opens_issue_once_and_skips_closed_ledger_marker(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -236,6 +238,105 @@ class OrchestrationTests(unittest.TestCase):
                 rc_strict = watcher.run_watch(baseline, dry_run=False, strict=True)
                 self.assertEqual(rc_strict, 1)
                 mock_open.assert_not_called()
+
+
+class DiscordWebhookTests(unittest.TestCase):
+    def test_redact_url_masks_webhook_token(self) -> None:
+        secret = "https://discord.com/api/webhooks/123456789/super-secret-token"
+        self.assertEqual(
+            watcher.redact_url(secret),
+            "https://discord.com/api/webhooks/***",
+        )
+        self.assertEqual(
+            watcher.redact_url(f"Error calling {secret}?wait=true"),
+            "Error calling https://discord.com/api/webhooks/***?wait=true",
+        )
+        normal = "https://api.github.com/repos/jellyfin/jellyfin/releases/latest"
+        self.assertEqual(watcher.redact_url(normal), normal)
+
+    def test_new_release_sends_discord_notification_with_issue_and_prev_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            baseline = Path(tmpdir) / "baseline.json"
+            baseline.write_text(
+                json.dumps(
+                    {
+                        "versions": {
+                            "tofa": "0.15.0",
+                            "kernel-mainline": "7.4-rc5",
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            candidates = [
+                {
+                    "source": "tofa",
+                    "display_name": "tofatv/tofa (GHCR)",
+                    "version": "0.15.1",
+                    "url": watcher.TOFA_PACKAGE_URL,
+                },
+                {
+                    "source": "kernel-mainline",
+                    "display_name": "Linux Kernel (mainline)",
+                    "version": "7.4-rc5",
+                    "url": watcher.KERNEL_RELEASES_URL,
+                },
+            ]
+            webhook = "https://discord.com/api/webhooks/999/secret-tok"
+            issue_url = "https://github.com/u/release-watcher/issues/2"
+
+            with (
+                mock.patch.dict(
+                    "os.environ",
+                    {
+                        "GITHUB_TOKEN": "tok",
+                        "GITHUB_REPOSITORY": "u/release-watcher",
+                        "GITHUB_REPOSITORY_OWNER": "u",
+                        "DISCORD_WEBHOOK_URL": webhook,
+                    },
+                    clear=False,
+                ),
+                mock.patch("watcher.fetch_issue_ledger", return_value={}),
+                mock.patch("watcher.collect_all_candidates", return_value=(candidates, [])),
+                mock.patch("watcher.open_issue", return_value=issue_url) as mock_open,
+                mock.patch("watcher.send_discord_notification") as mock_discord,
+            ):
+                rc = watcher.run_watch(baseline, dry_run=False, strict=True)
+
+            self.assertEqual(rc, 0)
+            mock_open.assert_called_once()
+            mock_discord.assert_called_once()
+            called_url, payload = mock_discord.call_args.args
+            self.assertEqual(called_url, webhook)
+            self.assertIn("0.15.1", payload["content"])
+            self.assertEqual(payload["embeds"][0]["url"], issue_url)
+            fields = {f["name"]: f["value"] for f in payload["embeds"][0]["fields"]}
+            self.assertEqual(fields["Bisherige Version"], "`0.15.0`")
+            self.assertEqual(fields["Neue Version"], "`0.15.1`")
+
+    def test_test_discord_flag_and_missing_secret(self) -> None:
+        with (
+            mock.patch.dict("os.environ", {}, clear=True),
+            mock.patch("watcher.open_issue") as mock_open,
+            mock.patch("watcher.send_discord_notification") as mock_discord,
+        ):
+            rc_missing = watcher.main(["--test-discord"])
+            self.assertEqual(rc_missing, 1)
+            mock_open.assert_not_called()
+            mock_discord.assert_not_called()
+
+        webhook = "https://discord.com/api/webhooks/999/secret-tok"
+        with (
+            mock.patch.dict("os.environ", {"DISCORD_WEBHOOK_URL": webhook}, clear=True),
+            mock.patch("watcher.open_issue") as mock_open,
+            mock.patch("watcher.send_discord_notification") as mock_discord,
+        ):
+            rc_ok = watcher.main(["--test-discord"])
+            self.assertEqual(rc_ok, 0)
+            mock_open.assert_not_called()
+            mock_discord.assert_called_once()
+            self.assertEqual(mock_discord.call_args.args[0], webhook)
+            self.assertIn("Test", mock_discord.call_args.args[1]["content"])
 
 
 if __name__ == "__main__":

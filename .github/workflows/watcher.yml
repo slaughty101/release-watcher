@@ -10,6 +10,11 @@ on:
         required: false
         default: false
         type: boolean
+      test_discord:
+        description: 'Send a test message to Discord without checking sources or opening issues'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -32,7 +37,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DRY_RUN: ${{ inputs.dry_run || false }}
+          TEST_DISCORD: ${{ inputs.test_discord || false }}
         run: |
           extra_args=()
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
