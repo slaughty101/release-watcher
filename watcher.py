@@ -45,8 +45,6 @@ GITHUB_SOURCES: list[tuple[str, str, str, bool]] = [
     ("sonarr", "Sonarr", "Sonarr/Sonarr", True),
     ("plezy", "Plezy", "edde746/plezy", False),
     ("tracearr", "Tracearr", "connorgallopo/Tracearr", False),
-    ("scryer", "Scryer", "scryer-media/scryer", False),
-    ("weaver", "Weaver", "scryer-media/weaver", False),
 ]
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}

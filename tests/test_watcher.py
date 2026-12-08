@@ -23,9 +23,9 @@ class VersionComparisonTests(unittest.TestCase):
         self.assertTrue(watcher.is_newer("v5.0.0.3041", {"v4.0.20.3014"}))
         self.assertTrue(watcher.is_newer("3.0.0", {"2.26.0"}))
 
-        self.assertTrue(watcher.is_newer("scryer-v0.23.4", {"scryer-v0.23.3"}))
-        self.assertFalse(watcher.is_newer("scryer-v0.23.2", {"scryer-v0.23.3"}))
-        self.assertTrue(watcher.is_newer("weaver-v0.17.8", {"weaver-v0.17.7"}))
+        self.assertTrue(watcher.is_newer("app-v0.23.4", {"app-v0.23.3"}))
+        self.assertFalse(watcher.is_newer("app-v0.23.2", {"app-v0.23.3"}))
+        self.assertTrue(watcher.is_newer("tool-v0.17.8", {"tool-v0.17.7"}))
 
     def test_mainline_rc_ordering(self) -> None:
         self.assertTrue(watcher.is_newer("7.4-rc6", {"7.4-rc5"}))
@@ -203,8 +203,6 @@ class OrchestrationTests(unittest.TestCase):
             "sonarr": "v4.0.20.3014",
             "plezy": "2.26.0",
             "tracearr": "v3.3.0",
-            "scryer": "scryer-v0.23.3",
-            "weaver": "weaver-v0.17.7",
             "kernel-mainline": "7.4-rc5",
             "kernel-stable": "7.3.8",
         }

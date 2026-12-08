@@ -11,8 +11,6 @@ Zero-commit GitHub Actions watcher that runs every 30 minutes (`13,43 * * * *`) 
 | `Sonarr/Sonarr` | GitHub `/releases?per_page=30` | Höchste Non-Draft-Version (inkl. v5-Prereleases) |
 | `edde746/plezy` | GitHub `/releases/latest` | Latest stable release |
 | `connorgallopo/Tracearr` | GitHub `/releases/latest` | Latest stable release |
-| `scryer-media/scryer` | GitHub `/releases/latest` | Latest stable release |
-| `scryer-media/weaver` | GitHub `/releases/latest` | Latest stable release |
 | Linux Kernel (`mainline`, `stable`) | `https://www.kernel.org/releases.json` | `mainline` (including `-rc`) & `stable` branches |
 
 ## How zero-commit deduplication works

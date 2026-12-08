@@ -6,8 +6,6 @@
     "sonarr": "v5.0.0.3041",
     "plezy": "2.26.0",
     "tracearr": "v3.3.0",
-    "scryer": "scryer-v0.23.3",
-    "weaver": "weaver-v0.17.7",
     "kernel-mainline": "7.4-rc5",
     "kernel-stable": "7.3.8"
   }
