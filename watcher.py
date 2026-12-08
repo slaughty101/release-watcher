@@ -40,13 +40,13 @@ DISCORD_WEBHOOK_URL_RE = re.compile(
     r"(https?://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/)[^?\s]+"
 )
 
-GITHUB_SOURCES: list[tuple[str, str, str]] = [
-    ("jellyfin", "Jellyfin", "jellyfin/jellyfin"),
-    ("sonarr", "Sonarr", "Sonarr/Sonarr"),
-    ("plezy", "Plezy", "edde746/plezy"),
-    ("tracearr", "Tracearr", "connorgallopo/Tracearr"),
-    ("scryer", "Scryer", "scryer-media/scryer"),
-    ("weaver", "Weaver", "scryer-media/weaver"),
+GITHUB_SOURCES: list[tuple[str, str, str, bool]] = [
+    ("jellyfin", "Jellyfin", "jellyfin/jellyfin", False),
+    ("sonarr", "Sonarr", "Sonarr/Sonarr", True),
+    ("plezy", "Plezy", "edde746/plezy", False),
+    ("tracearr", "Tracearr", "connorgallopo/Tracearr", False),
+    ("scryer", "Scryer", "scryer-media/scryer", False),
+    ("weaver", "Weaver", "scryer-media/weaver", False),
 ]
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -274,19 +274,12 @@ def fetch_tofa_digest(tag: str, token: str) -> str | None:
         return None
 
 
-def fetch_github_release(
-    source_id: str,
-    display_name: str,
-    repo: str,
-    github_token: str | None,
-) -> dict[str, Any]:
-    """Fetch the latest non-draft, non-prerelease GitHub release for a repo."""
-    url = f"https://api.github.com/repos/{repo}/releases/latest"
+def _fetch_github_json(url: str, github_token: str | None) -> Any:
+    """Fetch JSON from GitHub API, falling back to unauthenticated request on 401/403."""
     base_headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-
     try:
         headers = dict(base_headers)
         if github_token:
@@ -297,11 +290,53 @@ def fetch_github_release(
             _, _, body = http_request(url, headers=base_headers)
         else:
             raise
+    return json.loads(body.decode("utf-8"))
 
-    release = json.loads(body.decode("utf-8"))
-    tag_name = (release.get("tag_name") or "").strip()
-    if not tag_name or release.get("draft") or release.get("prerelease"):
-        raise RuntimeError(f"Invalid latest release payload for {repo}: {tag_name!r}")
+
+def fetch_github_release(
+    source_id: str,
+    display_name: str,
+    repo: str,
+    github_token: str | None,
+    *,
+    include_prereleases: bool = False,
+) -> dict[str, Any]:
+    """Fetch the latest non-draft GitHub release (optionally including prereleases)."""
+    if include_prereleases:
+        url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+        releases = _fetch_github_json(url, github_token)
+        if not isinstance(releases, list):
+            raise RuntimeError(f"Unexpected releases payload for {repo}")
+
+        best_key: tuple[tuple[int, ...], int, int] | None = None
+        best_release: dict[str, Any] | None = None
+        best_tag = ""
+        for rel in releases:
+            if not isinstance(rel, dict) or rel.get("draft"):
+                continue
+            tag = (rel.get("tag_name") or "").strip()
+            if not tag:
+                continue
+            parsed = parse_version(tag)
+            if parsed is None:
+                continue
+            if best_key is None or parsed > best_key:
+                best_key = parsed
+                best_release = rel
+                best_tag = tag
+
+        if best_release is None:
+            raise RuntimeError(f"No valid release payload found for {repo}")
+        release = best_release
+        tag_name = best_tag
+    else:
+        url = f"https://api.github.com/repos/{repo}/releases/latest"
+        release = _fetch_github_json(url, github_token)
+        if not isinstance(release, dict):
+            raise RuntimeError(f"Unexpected latest release payload for {repo}")
+        tag_name = (release.get("tag_name") or "").strip()
+        if not tag_name or release.get("draft") or release.get("prerelease"):
+            raise RuntimeError(f"Invalid latest release payload for {repo}: {tag_name!r}")
 
     return {
         "source": source_id,
@@ -686,10 +721,16 @@ def collect_all_candidates(
     except Exception as exc:
         _record_error("tofa (GHCR)", exc)
 
-    for source_id, display_name, repo in GITHUB_SOURCES:
+    for source_id, display_name, repo, include_prereleases in GITHUB_SOURCES:
         try:
             candidates.append(
-                fetch_github_release(source_id, display_name, repo, github_token)
+                fetch_github_release(
+                    source_id,
+                    display_name,
+                    repo,
+                    github_token,
+                    include_prereleases=include_prereleases,
+                )
             )
         except Exception as exc:
             _record_error(f"{source_id} ({repo})", exc)

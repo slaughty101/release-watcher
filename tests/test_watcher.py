@@ -118,6 +118,77 @@ class SourceFetchTests(unittest.TestCase):
             [("kernel-mainline", "7.4-rc5"), ("kernel-stable", "7.3.8")],
         )
 
+    def test_fetch_github_release_include_prereleases_picks_highest_non_draft(self) -> None:
+        releases_payload = [
+            {
+                "tag_name": "v5.0.0.9999",
+                "draft": True,
+                "prerelease": True,
+                "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v5.0.0.9999",
+            },
+            {
+                "tag_name": "v5.0.0-beta.1",
+                "draft": False,
+                "prerelease": True,
+                "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v5.0.0-beta.1",
+            },
+            {
+                "tag_name": "v5.0.0.3041",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-11-28T00:00:00Z",
+                "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v5.0.0.3041",
+            },
+            {
+                "tag_name": "v5.0.0.3119",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-07T14:33:26Z",
+                "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v5.0.0.3119",
+                "body": "Sonarr v5 release",
+            },
+            {
+                "tag_name": "v4.0.20.3014",
+                "draft": False,
+                "prerelease": False,
+                "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v4.0.20.3014",
+            },
+        ]
+        with mock.patch(
+            "watcher.http_request",
+            return_value=(200, {}, json.dumps(releases_payload).encode()),
+        ) as mock_http:
+            result = watcher.fetch_github_release(
+                "sonarr", "Sonarr", "Sonarr/Sonarr", "tok", include_prereleases=True
+            )
+
+        self.assertEqual(
+            mock_http.call_args.args[0],
+            "https://api.github.com/repos/Sonarr/Sonarr/releases?per_page=30",
+        )
+        self.assertEqual(result["source"], "sonarr")
+        self.assertEqual(result["version"], "v5.0.0.3119")
+        self.assertEqual(result["notes"], "Sonarr v5 release")
+
+    def test_fetch_github_release_default_rejects_prerelease(self) -> None:
+        latest_payload = {
+            "tag_name": "v5.0.0.3119",
+            "draft": False,
+            "prerelease": True,
+            "html_url": "https://github.com/Sonarr/Sonarr/releases/tag/v5.0.0.3119",
+        }
+        with mock.patch(
+            "watcher.http_request",
+            return_value=(200, {}, json.dumps(latest_payload).encode()),
+        ) as mock_http:
+            with self.assertRaises(RuntimeError):
+                watcher.fetch_github_release("sonarr", "Sonarr", "Sonarr/Sonarr", None)
+
+        self.assertEqual(
+            mock_http.call_args.args[0],
+            "https://api.github.com/repos/Sonarr/Sonarr/releases/latest",
+        )
+
 
 class OrchestrationTests(unittest.TestCase):
     def _write_baseline(self, tmpdir: str, versions: dict[str, str]) -> Path:

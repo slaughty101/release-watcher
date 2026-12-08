@@ -3,7 +3,7 @@
   "versions": {
     "tofa": "0.15.0",
     "jellyfin": "v12.4",
-    "sonarr": "v4.0.20.3014",
+    "sonarr": "v5.0.0.3041",
     "plezy": "2.26.0",
     "tracearr": "v3.3.0",
     "scryer": "scryer-v0.23.3",
