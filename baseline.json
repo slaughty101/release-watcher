@@ -4,7 +4,7 @@
     "tofa": "0.15.0",
     "jellyfin": "v12.4",
     "sonarr": "v5.0.0.3041",
-    "plezy": "2.26.0",
+    "plezy": "3.0.0-beta.5",
     "tracearr": "v3.3.0",
     "kernel-mainline": "7.4-rc5",
     "kernel-stable": "7.3.8"

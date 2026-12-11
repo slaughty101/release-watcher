@@ -9,7 +9,7 @@ Zero-commit GitHub Actions watcher that runs every 30 minutes (`13,43 * * * *`) 
 | `tofatv/tofa` | GHCR OCI API (`ghcr.io/token` + `ghcr.io/v2/tofatv/tofa/tags/list`) | Clean semver tags (`^v?\d+\.\d+\.\d+(?:\.\d+)?$`) |
 | `jellyfin/jellyfin` | GitHub `/releases/latest` | Latest stable release |
 | `Sonarr/Sonarr` | GitHub `/releases?per_page=30` | Höchste Non-Draft-Version (inkl. v5-Prereleases) |
-| `edde746/plezy` | GitHub `/releases/latest` | Latest stable release |
+| `edde746/plezy` | GitHub `/releases?per_page=30` | Höchste Non-Draft-Version (inkl. 3.x-Betas/Prereleases) |
 | `connorgallopo/Tracearr` | GitHub `/releases/latest` | Latest stable release |
 | Linux Kernel (`mainline`, `stable`) | `https://www.kernel.org/releases.json` | `mainline` (including `-rc`) & `stable` branches |
 

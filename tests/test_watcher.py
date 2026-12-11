@@ -47,6 +47,37 @@ class VersionComparisonTests(unittest.TestCase):
         self.assertFalse(watcher.is_newer_kernel_stable("7.3.7", seen_overlap))
         self.assertFalse(watcher.is_newer_kernel_stable("6.18.68", seen_overlap))
 
+    def test_semver_prerelease_ordering(self) -> None:
+        ordered_tags = [
+            "2.26.0",
+            "3.0.0-alpha.1",
+            "3.0.0-beta",
+            "3.0.0-beta.5",
+            "3.0.0-beta.6",
+            "3.0.0-beta.7",
+            "3.0.0-beta.10",
+            "3.0.0-rc.1",
+            "3.0.0",
+            "3.0.1-beta.1",
+        ]
+        parsed_keys = []
+        for tag in ordered_tags:
+            key = watcher.parse_version(tag)
+            self.assertIsNotNone(key, f"Expected version tag {tag!r} to parse")
+            assert key is not None
+            parsed_keys.append(key)
+
+        for idx in range(len(parsed_keys) - 1):
+            self.assertLess(
+                parsed_keys[idx],
+                parsed_keys[idx + 1],
+                f"Expected {ordered_tags[idx]} < {ordered_tags[idx + 1]}",
+            )
+
+        self.assertTrue(watcher.is_newer("3.0.0-beta.7", {"2.26.0", "3.0.0-beta.5"}))
+        self.assertFalse(watcher.is_newer("3.0.0-beta.6", {"3.0.0-beta.7"}))
+        self.assertTrue(watcher.is_newer("3.0.0", {"3.0.0-beta.7"}))
+
 
 class SourceFetchTests(unittest.TestCase):
     def test_fetch_tofa_latest_filters_and_paginates(self) -> None:
@@ -188,6 +219,61 @@ class SourceFetchTests(unittest.TestCase):
             mock_http.call_args.args[0],
             "https://api.github.com/repos/Sonarr/Sonarr/releases/latest",
         )
+
+    def test_fetch_github_release_plezy_prereleases_picks_latest_beta(self) -> None:
+        self.assertIn(("plezy", "Plezy", "edde746/plezy", True), watcher.GITHUB_SOURCES)
+        releases_payload = [
+            {
+                "tag_name": "3.0.0-beta.8",
+                "draft": True,
+                "prerelease": True,
+                "html_url": "https://github.com/edde746/plezy/releases/tag/3.0.0-beta.8",
+            },
+            {
+                "tag_name": "3.0.0-beta.7",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-11T15:21:45Z",
+                "html_url": "https://github.com/edde746/plezy/releases/tag/3.0.0-beta.7",
+                "body": "Plezy 3.0.0 beta 7",
+            },
+            {
+                "tag_name": "3.0.0-beta.6",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-09T12:02:53Z",
+                "html_url": "https://github.com/edde746/plezy/releases/tag/3.0.0-beta.6",
+            },
+            {
+                "tag_name": "3.0.0-beta.5",
+                "draft": False,
+                "prerelease": True,
+                "published_at": "2026-12-05T23:27:55Z",
+                "html_url": "https://github.com/edde746/plezy/releases/tag/3.0.0-beta.5",
+            },
+            {
+                "tag_name": "2.26.0",
+                "draft": False,
+                "prerelease": False,
+                "published_at": "2026-11-09T01:46:46Z",
+                "html_url": "https://github.com/edde746/plezy/releases/tag/2.26.0",
+            },
+        ]
+        with mock.patch(
+            "watcher.http_request",
+            return_value=(200, {}, json.dumps(releases_payload).encode()),
+        ) as mock_http:
+            result = watcher.fetch_github_release(
+                "plezy", "Plezy", "edde746/plezy", "tok", include_prereleases=True
+            )
+
+        self.assertEqual(
+            mock_http.call_args.args[0],
+            "https://api.github.com/repos/edde746/plezy/releases?per_page=30",
+        )
+        self.assertEqual(result["source"], "plezy")
+        self.assertEqual(result["version"], "3.0.0-beta.7")
+        self.assertEqual(result["notes"], "Plezy 3.0.0 beta 7")
 
 
 class OrchestrationTests(unittest.TestCase):

@@ -31,8 +31,23 @@ TOFA_PACKAGE_URL = (
 KERNEL_RELEASES_URL = "https://www.kernel.org/releases.json"
 
 MARKER_RE = re.compile(r"<!--\s*release-watcher:(\{.*?\})\s*-->")
+VersionKey = tuple[tuple[int, ...], int, tuple[int, ...]]
+
+PRERELEASE_STAGE_RANK: dict[str, int] = {
+    "a": 0,
+    "alpha": 0,
+    "b": 1,
+    "beta": 1,
+    "pre": 2,
+    "preview": 2,
+    "rc": 3,
+}
+FINAL_STAGE_RANK = 4
+
 VERSION_RE = re.compile(
-    r"^(?:[a-zA-Z][a-zA-Z0-9_-]*?-)?v?(\d+(?:\.\d+)*)(?:-rc(\d+))?$"
+    r"^(?:[a-zA-Z][a-zA-Z0-9_-]*?-)?v?(\d+(?:\.\d+)*)"
+    r"(?:-(alpha|a|beta|b|preview|pre|rc)(?:[._-]?(\d+(?:\.\d+)*))?)?$",
+    re.IGNORECASE,
 )
 TOFA_TAG_RE = re.compile(r"^v?(\d+\.\d+\.\d+(?:\.\d+)?)$")
 NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*([^,]*)')
@@ -43,7 +58,7 @@ DISCORD_WEBHOOK_URL_RE = re.compile(
 GITHUB_SOURCES: list[tuple[str, str, str, bool]] = [
     ("jellyfin", "Jellyfin", "jellyfin/jellyfin", False),
     ("sonarr", "Sonarr", "Sonarr/Sonarr", True),
-    ("plezy", "Plezy", "edde746/plezy", False),
+    ("plezy", "Plezy", "edde746/plezy", True),
     ("tracearr", "Tracearr", "connorgallopo/Tracearr", False),
 ]
 
@@ -68,12 +83,14 @@ class HttpStatusError(RuntimeError):
         super().__init__(detail)
 
 
-def parse_version(raw: str) -> tuple[tuple[int, ...], int, int] | None:
+def parse_version(raw: str) -> VersionKey | None:
     """Parse a release/tag string into a comparable version tuple.
 
     Trailing zero components are stripped so e.g. ``2.26.0`` and ``2.26``
-    compare identically. Pre-release ``-rcN`` versions sort before the
-    corresponding final release (``7.4-rc5 < 7.4-rc6 < 7.4``).
+    compare identically. Pre-release stages sort in order
+    ``alpha < beta < pre/preview < rc < final`` (e.g.
+    ``3.0.0-beta.6 < 3.0.0-beta.7 < 3.0.0-rc.1 < 3.0.0`` and
+    ``7.4-rc5 < 7.4-rc6 < 7.4``).
     """
     match = VERSION_RE.match(raw.strip())
     if not match:
@@ -81,10 +98,18 @@ def parse_version(raw: str) -> tuple[tuple[int, ...], int, int] | None:
     nums = [int(part) for part in match.group(1).split(".")]
     while len(nums) > 1 and nums[-1] == 0:
         nums.pop()
-    rc_str = match.group(2)
-    if rc_str is not None:
-        return (tuple(nums), 0, int(rc_str))
-    return (tuple(nums), 1, 0)
+    stage_raw = match.group(2)
+    if stage_raw is not None:
+        stage_rank = PRERELEASE_STAGE_RANK[stage_raw.lower()]
+        pre_num_str = match.group(3)
+        if pre_num_str:
+            pre_nums = [int(part) for part in pre_num_str.split(".")]
+            while len(pre_nums) > 1 and pre_nums[-1] == 0:
+                pre_nums.pop()
+        else:
+            pre_nums = [0]
+        return (tuple(nums), stage_rank, tuple(pre_nums))
+    return (tuple(nums), FINAL_STAGE_RANK, (0,))
 
 
 def is_newer(candidate: str, seen: set[str]) -> bool:
@@ -102,7 +127,7 @@ def is_newer(candidate: str, seen: set[str]) -> bool:
     return cand_key > max(seen_keys)
 
 
-def _version_series(parsed_key: tuple[tuple[int, ...], int, int]) -> tuple[int, int]:
+def _version_series(parsed_key: VersionKey) -> tuple[int, int]:
     """Return the (major, minor) branch series for a parsed version key."""
     nums = parsed_key[0]
     return (nums[0], nums[1] if len(nums) > 1 else 0)
@@ -123,7 +148,7 @@ def is_newer_kernel_stable(candidate: str, seen: set[str]) -> bool:
     if cand_key is None:
         return True
 
-    seen_by_series: dict[tuple[int, int], list[tuple[tuple[int, ...], int, int]]] = {}
+    seen_by_series: dict[tuple[int, int], list[VersionKey]] = {}
     for item in seen:
         key = parse_version(item)
         if key is None:
@@ -229,7 +254,7 @@ def fetch_tofa_latest() -> dict[str, Any]:
         all_tags.extend(tags)
         next_url = parse_next_link(hdrs.get("link"), next_url)
 
-    stable_candidates: list[tuple[tuple[tuple[int, ...], int, int], str]] = []
+    stable_candidates: list[tuple[VersionKey, str]] = []
     for tag in all_tags:
         if not TOFA_TAG_RE.match(tag):
             continue
@@ -306,7 +331,7 @@ def fetch_github_release(
         if not isinstance(releases, list):
             raise RuntimeError(f"Unexpected releases payload for {repo}")
 
-        best_key: tuple[tuple[int, ...], int, int] | None = None
+        best_key: VersionKey | None = None
         best_release: dict[str, Any] | None = None
         best_tag = ""
         for rel in releases:
